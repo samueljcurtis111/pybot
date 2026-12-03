@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from . import knowledge
+
 DEFAULT_TIMEOUT = 30.0
 MAX_TIMEOUT = 300.0
 MAX_OUTPUT = 20000       # characters of command output kept in full
@@ -391,15 +393,26 @@ def build_tools(workspace, allow_shell=False):
                          "description": "replace every occurrence instead of just one"}},
         ["path", "old_text", "new_text"],
     )
+    knowledge_schema = _schema(
+        "lookup_python_notes",
+        "Look up short, curated notes on Python engineering, one topic at a time: style, "
+        "typing, data_structures, iterators, errors, files, testing, debugging, performance, "
+        "concurrency, packaging, api_design, pitfalls, and stdlib_map (what the standard "
+        "library offers, by task). Call it before writing code the topic covers.",
+        {"topic": {"type": "string",
+                   "description": "the topic to look up; leave it out to list every topic"}},
+        [],
+    )
 
     schemas = [run_python_schema, list_dir_schema, read_file_schema, search_files_schema,
-               write_file_schema, edit_file_schema]
+               write_file_schema, edit_file_schema, knowledge_schema]
     register(run_python_schema, run_python)
     register(list_dir_schema, list_dir)
     register(read_file_schema, read_file)
     register(search_files_schema, search_files)
     register(write_file_schema, write_file)
     register(edit_file_schema, edit_file)
+    register(knowledge_schema, knowledge.lookup)
 
     if allow_shell:
         shell_schema = _schema(

@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from agent import knowledge  # noqa: E402
 from agent.loop import Agent, SYSTEM_PROMPT  # noqa: E402
 from agent.tools import ToolError, Workspace, build_tools  # noqa: E402
 
@@ -157,6 +158,53 @@ class CodingKnowledgeTests(unittest.TestCase):
         self.assertIn("Review the final diff", SYSTEM_PROMPT)
 
 
+class PythonNotesTests(unittest.TestCase):
+    """The curated notes module and the tool that exposes it."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.schemas, self.functions = build_tools(Workspace(self.tmp))
+
+    def test_every_topic_returns_notes(self):
+        for topic in knowledge.TOPICS:
+            with self.subTest(topic=topic):
+                result = knowledge.lookup(topic)
+                self.assertFalse(result.startswith("Unknown topic"))
+                self.assertIn("- ", result)
+
+    def test_an_empty_lookup_lists_every_topic(self):
+        result = knowledge.lookup("")
+        self.assertIn("testing", result)
+        self.assertIn("pitfalls", result)
+
+    def test_an_unknown_topic_lists_the_topics(self):
+        result = knowledge.lookup("frobnication")
+        self.assertIn("Unknown topic", result)
+        self.assertIn("testing", result)
+
+    def test_close_misses_suggest_the_nearest_topic(self):
+        result = knowledge.lookup("typng")
+        self.assertIn("typing", result)
+
+    def test_aliases_point_at_real_topics(self):
+        for alias, topic in knowledge.ALIASES.items():
+            with self.subTest(alias=alias):
+                self.assertIn(topic, knowledge.TOPICS)
+                self.assertFalse(knowledge.lookup(alias).startswith("Unknown topic"))
+
+    def test_the_notes_tool_is_registered(self):
+        names = {schema["function"]["name"] for schema in self.schemas}
+        self.assertIn("lookup_python_notes", names)
+        self.assertIn("Idiomatic style", self.functions["lookup_python_notes"]("style"))
+
+    def test_the_notes_tool_lists_topics_without_an_argument(self):
+        result = self.functions["lookup_python_notes"]()
+        self.assertIn("stdlib_map", result)
+
+    def test_the_prompt_points_at_the_notes_tool(self):
+        self.assertIn("lookup_python_notes", SYSTEM_PROMPT)
+
+
 class AgentLoopTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -199,6 +247,15 @@ class AgentLoopTests(unittest.TestCase):
             {"role": "assistant", "content": "Sorry."},
         ])
         self.assertEqual(agent.run("do it"), "Sorry.")
+
+    def test_the_agent_can_consult_the_notes_mid_task(self):
+        agent = self.agent([
+            tool_call("lookup_python_notes", {"topic": "pitfalls"}, "call_1"),
+            {"role": "assistant", "content": "Checked the pitfalls."},
+        ])
+        self.assertEqual(agent.run("check the pitfalls first"), "Checked the pitfalls.")
+        tool_messages = [m for m in agent.messages if m["role"] == "tool"]
+        self.assertIn("mutable default", tool_messages[0]["content"])
 
     def test_stops_at_max_steps(self):
         replies = [tool_call("list_dir", {}, "call_%d" % index) for index in range(3)]

@@ -95,6 +95,8 @@ echo "write a script that renames every .txt file to .md" | python -m pybot --ag
 
 The agent's tools are `run_python` (run a script in the workspace), `list_dir`, `search_files` (bounded literal-text search with file and line matches), `read_file`, `write_file`, `edit_file`, and, with `--allow-shell`, `run_shell` (for `pip install` or a test suite). The file tools resolve paths inside the workspace and reject symlink escapes. File and command output is trimmed before it goes back to the model.
 
+The agent also carries its own reference library: `lookup_python_notes` returns short, curated engineering notes on one topic at a time (style, typing, data structures, iterators, errors, files, testing, debugging, performance, concurrency, packaging, API design, classic pitfalls, and a map of the standard library), so the coding knowledge the agent works from is checked and on hand rather than half-remembered. The notes live in `agent/knowledge.py`, and the system prompt tells the agent to consult them when a task touches one.
+
 **Security note:** the workspace is not an operating-system sandbox. `run_python` executes model-generated Python with the same permissions as the user running PyBot, so that code can access files and network resources outside the workspace. `run_shell` has the same permissions when enabled. Use a separate, disposable workspace or an OS-level sandbox for untrusted tasks; do not assume `--workspace` limits what executed code can access.
 
 The client speaks the OpenAI chat completions format, so it works with Mistral out of the box and with anything else that serves `/chat/completions`. For a local model, for example:
@@ -111,7 +113,7 @@ The key is read from `PYBOT_API_KEY`, `MISTRAL_API_KEY` or `OPENAI_API_KEY`; the
 | Path | What it holds |
 |---|---|
 | `bot/` | PyBot itself: 528 Python files and about 640,000 lines, exactly as the swarm wrote them |
-| `agent/` | the coding agent: an OpenAI-compatible client, workspace tools, and the tool-calling loop |
+| `agent/` | the coding agent: an OpenAI-compatible client, workspace tools, curated Python notes, and the tool-calling loop |
 | `pybot.py` | the command line shown above. It contains no chatbot logic |
 | `tests/` | tests for the command line and the agent: `python -m unittest discover -s tests` |
 | `assets/` | the banner and the chart |
