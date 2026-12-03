@@ -14,7 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from agent.loop import Agent  # noqa: E402
+from agent.loop import Agent, SYSTEM_PROMPT  # noqa: E402
 from agent.tools import ToolError, Workspace, build_tools  # noqa: E402
 
 
@@ -136,6 +136,25 @@ def calculate_total(items):
         self.assertNotIn("exit code: 0", result)
         self.assertIn("ValueError", result)
         self.assertIn("boom", result)
+
+
+class CodingKnowledgeTests(unittest.TestCase):
+    def test_prompt_teaches_project_aware_python_development(self):
+        expected_guidance = (
+            "minimum supported Python version",
+            "mutable default arguments",
+            "context managers",
+            "time and memory complexity",
+            "underlying cause",
+        )
+        for guidance in expected_guidance:
+            with self.subTest(guidance=guidance):
+                self.assertIn(guidance, SYSTEM_PROMPT)
+
+    def test_prompt_requires_real_testing_and_honest_reporting(self):
+        self.assertIn("Run the smallest relevant test first", SYSTEM_PROMPT)
+        self.assertIn("Never report a test as passing unless you actually observed it pass", SYSTEM_PROMPT)
+        self.assertIn("Review the final diff", SYSTEM_PROMPT)
 
 
 class AgentLoopTests(unittest.TestCase):
