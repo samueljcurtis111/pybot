@@ -193,12 +193,17 @@ def agent_chat(agent, args):
     print(LOGO + "\n")
     print(AGENT_TAGLINE)
     print(AGENT_HINT + "\n")
+    first = args.prompt
     while True:
-        try:
-            text = input(USER_PREFIX)
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
+        if first is not None:
+            text, first = first, None
+            print(USER_PREFIX + text)
+        else:
+            try:
+                text = input(USER_PREFIX)
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
         command = text.strip().lower()
         if command in ("/exit", "/quit", "/bye"):
             break
