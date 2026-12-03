@@ -14,6 +14,13 @@ MAX_TIMEOUT = 300.0
 MAX_OUTPUT = 20000       # characters of command output kept in full
 KEEP_EDGES = 6000        # characters kept at each end of longer output
 MAX_LISTED = 2000        # entries shown by list_dir
+MAX_SEARCH_FILES = 5000  # files examined by one search_files call
+MAX_SEARCH_FILE_SIZE = 1000000  # bytes; larger files are skipped
+MAX_SEARCH_RESULTS = 100
+IGNORED_SEARCH_DIRS = {
+    ".git", ".hg", ".svn", ".venv", "venv", "env", "__pycache__",
+    "node_modules", ".mypy_cache", ".pytest_cache", ".tox", "build", "dist",
+}
 
 
 class ToolError(Exception):
@@ -176,6 +183,74 @@ def build_tools(workspace, allow_shell=False):
             lines.append("... [%d more entries]" % (len(names) - MAX_LISTED))
         return "\n".join(lines)
 
+    def search_files(query, path="", case_sensitive=False, max_results=50):
+        """Find a literal string in workspace text files and return path/line matches."""
+        if not isinstance(query, str) or not query.strip():
+            raise ToolError("search_files needs a non-empty query string")
+        if not isinstance(case_sensitive, bool):
+            raise ToolError("case_sensitive must be true or false")
+        if isinstance(max_results, bool) or not isinstance(max_results, int):
+            raise ToolError("max_results must be an integer")
+        if max_results < 1 or max_results > MAX_SEARCH_RESULTS:
+            raise ToolError("max_results must be between 1 and %d" % MAX_SEARCH_RESULTS)
+
+        root = workspace.resolve(path)
+        if not os.path.isdir(root):
+            raise ToolError("not a directory: %s" % workspace.display(root))
+
+        needle = query if case_sensitive else query.casefold()
+        matches = []
+        scanned = 0
+        scan_limited = False
+        for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+            directories[:] = sorted(
+                name for name in directories
+                if name not in IGNORED_SEARCH_DIRS
+                and not os.path.islink(os.path.join(current, name))
+            )
+            for filename in sorted(filenames):
+                full = os.path.join(current, filename)
+                if os.path.islink(full):
+                    continue
+                scanned += 1
+                if scanned > MAX_SEARCH_FILES:
+                    scan_limited = True
+                    break
+                try:
+                    relative = workspace.display(full)
+                    safe = workspace.resolve(relative)
+                    if not os.path.isfile(safe) or os.path.getsize(safe) > MAX_SEARCH_FILE_SIZE:
+                        continue
+                    with open(safe, "r", encoding="utf-8", errors="replace") as handle:
+                        sample = handle.read(4096)
+                        if chr(0) in sample:
+                            continue
+                        handle.seek(0)
+                        for line_number, line in enumerate(handle, 1):
+                            candidate = line if case_sensitive else line.casefold()
+                            if needle not in candidate:
+                                continue
+                            snippet = line.strip()
+                            if len(snippet) > 300:
+                                snippet = snippet[:297] + "..."
+                            matches.append("%s:%d: %s" % (relative, line_number, snippet))
+                            if len(matches) >= max_results:
+                                result = "\n".join(matches)
+                                result += "\n... [result limit reached; narrow the query or raise max_results]"
+                                return _clip(result)
+                except (OSError, UnicodeError, ToolError):
+                    continue
+            if scan_limited:
+                break
+
+        if not matches:
+            result = "(no matches found)"
+        else:
+            result = "\n".join(matches)
+        if scan_limited:
+            result += "\n... [stopped after scanning %d files]" % MAX_SEARCH_FILES
+        return _clip(result)
+
     def read_file(path, max_bytes=100000):
         """Read a file in the workspace as text."""
         full = workspace.resolve(path)
@@ -281,9 +356,22 @@ def build_tools(workspace, allow_shell=False):
     )
     read_file_schema = _schema(
         "read_file",
-        "Read a file in the workspace as text.",
+        "Read a file in the workspace as text. Long results are trimmed to fit the model context.",
         {"path": {"type": "string", "description": "file to read, relative to the workspace"}},
         ["path"],
+    )
+    search_files_schema = _schema(
+        "search_files",
+        "Search workspace text files for a literal string (case-insensitive by default). "
+        "Returns matching file paths, line numbers, and snippets. Skips common generated "
+        "directories and very large files; the search is bounded.",
+        {
+            "query": {"type": "string", "description": "literal text to find"},
+            "path": {"type": "string", "description": "directory to search, relative to the workspace; defaults to the workspace"},
+            "case_sensitive": {"type": "boolean", "description": "whether matching respects letter case"},
+            "max_results": {"type": "integer", "description": "maximum matches to return, from 1 to 100"},
+        },
+        ["query"],
     )
     write_file_schema = _schema(
         "write_file",
@@ -304,11 +392,12 @@ def build_tools(workspace, allow_shell=False):
         ["path", "old_text", "new_text"],
     )
 
-    schemas = [run_python_schema, list_dir_schema, read_file_schema,
+    schemas = [run_python_schema, list_dir_schema, read_file_schema, search_files_schema,
                write_file_schema, edit_file_schema]
     register(run_python_schema, run_python)
     register(list_dir_schema, list_dir)
     register(read_file_schema, read_file)
+    register(search_files_schema, search_files)
     register(write_file_schema, write_file)
     register(edit_file_schema, edit_file)
 

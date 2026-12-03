@@ -107,6 +107,20 @@ class ToolTests(unittest.TestCase):
         self.assertIn("characters dropped", result)
         self.assertLess(len(result), len(content))
 
+    def test_search_files_returns_matching_path_and_line(self):
+        self.functions["write_file"](
+            "src/math_utils.py",
+            "def add(a, b):\\n    return a + b\\n\\ndef calculate_total(items):\\n    return sum(items)\\n",
+        )
+        result = self.functions["search_files"]("CALCULATE_TOTAL")
+        self.assertIn("src/math_utils.py:4:", result)
+        self.assertIn("def calculate_total", result)
+
+    def test_search_files_respects_case_sensitive_option(self):
+        self.functions["write_file"]("src/example.py", "target = 1\\n")
+        result = self.functions["search_files"]("TARGET", case_sensitive=True)
+        self.assertIn("no matches found", result)
+
     def test_run_python_reports_output(self):
         result = self.functions["run_python"]("print('hello agent')")
         self.assertIn("exit code: 0", result)
