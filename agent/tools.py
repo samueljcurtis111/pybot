@@ -187,8 +187,8 @@ def build_tools(workspace, allow_shell=False):
         except OSError as error:
             raise ToolError("could not read %s: %s" % (workspace.display(full), error))
         if len(content) > max_bytes:
-            content = content[:max_bytes] + "\n... [file truncated at %d bytes]" % max_bytes
-        return content
+            content = content[:max_bytes] + "\n... [file truncated at %d characters]" % max_bytes
+        return _clip(content)
 
     def write_file(path, content):
         """Create or overwrite a file in the workspace with this text."""

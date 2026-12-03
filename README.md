@@ -93,7 +93,9 @@ echo "write a script that renames every .txt file to .md" | python -m pybot --ag
 | `--allow-shell` | also let the agent run shell commands with `run_shell` |
 | `-v`, `--verbose` | show each tool call as the agent makes it |
 
-The agent's tools are `run_python` (run a script in the workspace), `read_file`, `write_file`, `edit_file`, `list_dir`, and, with `--allow-shell`, `run_shell` (for `pip install` or a test suite). Every file path stays inside the workspace, symlinks cannot lead out, and long command output is trimmed before it goes back to the model.
+The agent's tools are `run_python` (run a script in the workspace), `read_file`, `write_file`, `edit_file`, `list_dir`, and, with `--allow-shell`, `run_shell` (for `pip install` or a test suite). The file tools resolve paths inside the workspace and reject symlink escapes. File and command output is trimmed before it goes back to the model.
+
+**Security note:** the workspace is not an operating-system sandbox. `run_python` executes model-generated Python with the same permissions as the user running PyBot, so that code can access files and network resources outside the workspace. `run_shell` has the same permissions when enabled. Use a separate, disposable workspace or an OS-level sandbox for untrusted tasks; do not assume `--workspace` limits what executed code can access.
 
 The client speaks the OpenAI chat completions format, so it works with Mistral out of the box and with anything else that serves `/chat/completions`. For a local model, for example:
 

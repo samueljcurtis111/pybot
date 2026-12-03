@@ -33,10 +33,6 @@ class LLMClient(object):
 
     def __init__(self, api_key=None, base_url=None, model=None, timeout=REQUEST_TIMEOUT):
         self.api_key = _setting(api_key, "PYBOT_API_KEY", "MISTRAL_API_KEY", "OPENAI_API_KEY")
-        if not self.api_key:
-            raise LLMError(
-                "No API key. Set PYBOT_API_KEY (or MISTRAL_API_KEY / OPENAI_API_KEY) "
-                "in your environment.")
         self.base_url = (_setting(base_url, "PYBOT_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.model = _setting(model, "PYBOT_MODEL") or DEFAULT_MODEL
         self.timeout = timeout
@@ -51,18 +47,22 @@ class LLMClient(object):
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = "Bearer " + self.api_key
         request = urllib.request.Request(
             self.base_url + "/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + self.api_key,
-            },
+            headers=headers,
             method="POST",
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
+                raw_body = response.read()
+            try:
+                body = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise LLMError("The API returned an invalid JSON response: %s" % error) from error
         except urllib.error.HTTPError as error:
             detail = ""
             try:
@@ -78,4 +78,6 @@ class LLMClient(object):
             message = body["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as error:
             raise LLMError("Unexpected API response: %s" % json.dumps(body)[:500]) from error
+        if not isinstance(message, dict):
+            raise LLMError("Unexpected API response: assistant message must be an object")
         return message

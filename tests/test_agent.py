@@ -100,6 +100,13 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.functions["read_file"]("missing.txt")
 
+    def test_read_file_trims_large_results(self):
+        content = "x" * 25000
+        self.functions["write_file"]("large.txt", content)
+        result = self.functions["read_file"]("large.txt")
+        self.assertIn("characters dropped", result)
+        self.assertLess(len(result), len(content))
+
     def test_run_python_reports_output(self):
         result = self.functions["run_python"]("print('hello agent')")
         self.assertIn("exit code: 0", result)
