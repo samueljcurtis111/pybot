@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Chat with PyBot in a terminal.
+"""Chat with PyBot in a terminal, or run it as a coding agent.
 
     python -m pybot                          interactive chat
     python -m pybot -p "your message"        one reply, then exit
     echo "your message" | python -m pybot    one reply per input line
+    python -m pybot --agent                  a coding agent: an LLM with tools
 
 PyBot itself is the `bot` package next to this file, exactly as the swarm of agents wrote it.
-This file only adds the command line. It holds no chatbot logic of its own.
+The coding agent in `agent/` adds a model and tools on top. This file only adds the command
+line. It holds no chatbot logic of its own.
 """
 import argparse
 import os
@@ -14,7 +16,7 @@ import random
 import sys
 import time
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # The commit that `bot/` was copied from.
 SOURCE_COMMIT = "24cbc0439e07fd015c0747ab3be6e782a42b5c5b"
@@ -26,7 +28,7 @@ LOGO = r"""
    / __ \__  __/ __ )____  / /_
   / /_/ / / / / __  / __ \/ __/
  / ____/ /_/ / /_/ / /_/ / /_
-/_/    \__, /_____/\____/\__/
+/_/    \__, /____/\____/\__/
       /____/
 """.strip("\n")
 TAGLINE = "A chatbot written in plain Python. No weights, no training, just rules."
@@ -39,6 +41,15 @@ HINT = "Type a message and press Enter. /reset starts a new conversation, /exit 
 
 HELP = """Commands:
   /reset   clear the screen and start again (PyBot forgets what was said)
+  /help    show this help
+  /exit    quit (Ctrl+D works too)"""
+
+# What agent mode shows, in the same style.
+AGENT_TAGLINE = ("PyBot Agent: a coding agent. It reads and writes files in the workspace, "
+                 "runs Python, and checks its work.")
+AGENT_HINT = "Describe a coding task and press Enter. /reset starts a new conversation, /exit quits."
+AGENT_HELP = """Commands:
+  /reset   clear the conversation (the agent starts fresh)
   /help    show this help
   /exit    quit (Ctrl+D works too)"""
 
@@ -159,12 +170,125 @@ def chat(runtime, args):
         print()
 
 
+def build_agent(args):
+    """The coding agent: a model client, a workspace, and the tool loop."""
+    from agent.llm import LLMClient
+    from agent.loop import Agent
+    from agent.tools import Workspace
+
+    client = LLMClient(base_url=args.base_url, model=args.model)
+    workspace = Workspace(args.workspace or os.getcwd())
+    return Agent(client=client, workspace=workspace, allow_shell=args.allow_shell,
+                 max_steps=args.max_steps, verbose=args.verbose)
+
+
+def agent_chat(agent, args):
+    """An interactive conversation with the coding agent, in the style of chat()."""
+    from agent.llm import LLMError
+
+    try:
+        import readline  # noqa: F401 - line editing and history for input()
+    except ImportError:
+        pass
+    print(LOGO + "\n")
+    print(AGENT_TAGLINE)
+    print(AGENT_HINT + "\n")
+    while True:
+        try:
+            text = input(USER_PREFIX)
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        command = text.strip().lower()
+        if command in ("/exit", "/quit", "/bye"):
+            break
+        if command == "/reset":
+            agent.reset()
+            print("New conversation.\n")
+            continue
+        if command == "/help":
+            print(AGENT_HELP + "\n")
+            continue
+        if not command:
+            continue
+        try:
+            reply = agent.run(text)
+        except KeyboardInterrupt:
+            print("(interrupted)\n")
+            continue
+        except LLMError as error:
+            print(BOT_PREFIX + str(error) + "\n")
+            continue
+        print(BOT_PREFIX + reply)
+        print()
+
+
+def agent_one_shot(agent, args):
+    """--agent -p without -i: one task, the reply, then exit."""
+    from agent.llm import LLMError
+
+    try:
+        reply = agent.run(args.prompt)
+    except LLMError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    print(reply, flush=True)
+    return 0
+
+
+def agent_pipe(agent):
+    """--agent with piped input: one task per line, one reply per line."""
+    from agent.llm import LLMError
+
+    for line in sys.stdin:
+        task = line.strip()
+        if not task:
+            continue
+        try:
+            reply = agent.run(task)
+        except LLMError as error:
+            print(str(error), flush=True)
+            return 1
+        print(reply, flush=True)
+    return 0
+
+
+def run_agent(args):
+    """--agent: a coding agent instead of the rule-based chatbot."""
+    # Make the agent package importable no matter where pybot is run from.
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from agent.llm import LLMError
+
+    try:
+        agent = build_agent(args)
+    except LLMError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except Exception as error:  # noqa: BLE001 - a bad workspace or URL should not traceback
+        print("Could not start the agent: %s" % error, file=sys.stderr)
+        return 1
+    if args.verbose:
+        agent.on_event = lambda line: print(line, flush=True)
+    interactive = (args.prompt is None and sys.stdin.isatty()) or (args.prompt is not None and args.interactive)
+    if interactive:
+        agent_chat(agent, args)
+    elif args.prompt is not None:
+        return agent_one_shot(agent, args)
+    else:
+        return agent_pipe(agent)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="pybot",
-        description="Chat with PyBot, a chatbot written in plain Python: no model, no weights.",
+        description="Chat with PyBot, a chatbot written in plain Python: no model, no weights. "
+                    "Or run it as a coding agent with --agent.",
         epilog="With no options, PyBot starts an interactive chat. "
-               "When input is piped in, it prints one reply per input line.")
+               "When input is piped in, it prints one reply per input line. "
+               "Add --agent to get a coding agent instead of the rule-based chatbot.")
     parser.add_argument("-p", "--prompt", metavar="TEXT",
                         help="reply to this one message and exit")
     parser.add_argument("-i", "--interactive", action="store_true",
@@ -175,10 +299,31 @@ def main(argv=None):
                         help="after each reply, show the module that produced it and the time it took")
     parser.add_argument("--version", action="version",
                         version="pybot %s (bot at commit %s)" % (__version__, SOURCE_COMMIT[:12]))
+    agent = parser.add_argument_group(
+        "agent mode", "an LLM coding agent with tools, instead of the rule-based chatbot")
+    agent.add_argument("--agent", action="store_true",
+                       help="run as a coding agent: it reads and writes files in the workspace "
+                            "and runs Python")
+    agent.add_argument("--model", metavar="NAME",
+                       help="model for --agent (default: mistral-large-latest, or PYBOT_MODEL)")
+    agent.add_argument("--base-url", metavar="URL",
+                       help="OpenAI-compatible API base URL for --agent "
+                            "(default: https://api.mistral.ai/v1)")
+    agent.add_argument("--workspace", metavar="DIR",
+                       help="the one directory the agent's file tools may touch "
+                            "(default: the current directory)")
+    agent.add_argument("--max-steps", type=int, metavar="N",
+                       help="tool steps per task in --agent mode (default: 15)")
+    agent.add_argument("--allow-shell", action="store_true",
+                       help="let the agent run shell commands with run_shell")
     args = parser.parse_args(argv)
 
     if args.seed is not None:
         random.seed(args.seed)
+
+    if getattr(args, "agent", False):
+        return run_agent(args)
+
     interactive = (args.prompt is None and sys.stdin.isatty()) or (args.prompt is not None and args.interactive)
     if interactive:
         print("Loading PyBot...", end="", file=sys.stderr, flush=True)

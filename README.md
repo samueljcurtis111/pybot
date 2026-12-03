@@ -35,7 +35,7 @@ That starts a chat in your terminal:
    / __ \__  __/ __ )____  / /_
   / /_/ / / / / __  / __ \/ __/
  / ____/ /_/ / /_/ / /_/ / /_
-/_/    \__, /_____/\____/\__/
+/_/    \__, /____/\____/\__/
       /____/
 
 A chatbot written in plain Python. No weights, no training, just rules.
@@ -72,13 +72,46 @@ echo "how long should i boil an egg" | python -m pybot
 
 For a `pybot` command you can run from anywhere, install the clone with `pip install .`.
 
+## Agent mode
+
+PyBot's rules can hold a conversation, but they cannot write code. Agent mode adds a coding agent on top: an LLM that plans, calls tools and checks its own work. The rule-based chatbot stays exactly as the swarm wrote it, and agent mode still needs nothing but the standard library.
+
+```sh
+export PYBOT_API_KEY=...          # or MISTRAL_API_KEY / OPENAI_API_KEY
+python -m pybot --agent
+python -m pybot --agent -p "write fizzbuzz.py, run it, and show the output"
+echo "write a script that renames every .txt file to .md" | python -m pybot --agent
+```
+
+| Option | What it does |
+|---|---|
+| `--agent` | run as a coding agent instead of the rule-based chatbot |
+| `--model NAME` | model to use (default `mistral-large-latest`, or set `PYBOT_MODEL`) |
+| `--base-url URL` | any OpenAI-compatible API (default `https://api.mistral.ai/v1`) |
+| `--workspace DIR` | the one directory the agent's file tools may touch (default: where you run it) |
+| `--max-steps N` | tool-calling steps per task (default 15) |
+| `--allow-shell` | also let the agent run shell commands with `run_shell` |
+| `-v`, `--verbose` | show each tool call as the agent makes it |
+
+The agent's tools are `run_python` (run a script in the workspace), `read_file`, `write_file`, `edit_file`, `list_dir`, and, with `--allow-shell`, `run_shell` (for `pip install` or a test suite). Every file path stays inside the workspace, symlinks cannot lead out, and long command output is trimmed before it goes back to the model.
+
+The client speaks the OpenAI chat completions format, so it works with Mistral out of the box and with anything else that serves `/chat/completions`. For a local model, for example:
+
+```sh
+PYBOT_BASE_URL=http://localhost:11434/v1 PYBOT_MODEL=llama3.1 PYBOT_API_KEY=ollama \
+  python -m pybot --agent
+```
+
+The key is read from `PYBOT_API_KEY`, `MISTRAL_API_KEY` or `OPENAI_API_KEY`; there is no `--api-key` flag, so keys stay out of your shell history.
+
 ## What is in this repository
 
 | Path | What it holds |
 |---|---|
 | `bot/` | PyBot itself: 528 Python files and about 640,000 lines, exactly as the swarm wrote them |
+| `agent/` | the coding agent: an OpenAI-compatible client, workspace tools, and the tool-calling loop |
 | `pybot.py` | the command line shown above. It contains no chatbot logic |
-| `tests/` | tests for the command line: `python -m unittest discover -s tests` |
+| `tests/` | tests for the command line and the agent: `python -m unittest discover -s tests` |
 | `assets/` | the banner and the chart |
 
 Every turn, each module in `bot/modules/` may propose a reply, and an arbiter (`bot/modules/arbiter.py`) picks the one you get. The modules build on four shared parts:
