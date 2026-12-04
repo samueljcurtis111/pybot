@@ -176,18 +176,37 @@ class AppTests(unittest.TestCase):
         self.assertIn("PyBot Agent", system)
         self.assertIn("VS Code", system)
 
-    def test_client_tools_are_offered_too(self):
+    def test_continue_tool_schemas_are_not_forwarded_to_the_server_agent(self):
         client = FakeClient([assistant_text("ok")])
         self.app(client).chat_completion({
             "messages": [{"role": "user", "content": "hi"}],
             "tools": [{"type": "function", "function": {"name": "read_file",
                         "description": "", "parameters": {}}},
                       {"type": "function", "function": {"name": "client_only_tool",
+                        "description": "", "parameters": {}}},
+                      {"type": "function", "function": {"name": "edit_existing_file",
                         "description": "", "parameters": {}}}],
         })
         names = [schema["function"]["name"] for schema in client.requests[0]["tools"]]
-        self.assertIn("client_only_tool", names)
+        self.assertNotIn("client_only_tool", names)
+        self.assertNotIn("edit_existing_file", names)
         self.assertEqual(names.count("read_file"), 1)
+        self.assertIn("edit_file", names)
+
+    def test_server_tool_contract_overrides_editor_only_tool_instructions(self):
+        client = FakeClient([assistant_text("ok")])
+        self.app(client).chat_completion({
+            "messages": [
+                {"role": "system", "content": "Use Continue editor tools."},
+                {"role": "user", "content": "hi"},
+            ],
+            "tools": [{"type": "function", "function": {"name": "edit_existing_file",
+                        "description": "", "parameters": {}}}],
+        })
+        system = client.requests[0]["messages"][0]["content"]
+        self.assertIn("CONTINUE SERVER TOOL CONTRACT", system)
+        self.assertIn("use edit_file with exact old_text and new_text", system)
+        self.assertIn("Use Continue editor tools.", system)
 
     def test_tool_calls_run_inside_the_server(self):
         client = FakeClient([
