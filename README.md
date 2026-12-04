@@ -108,12 +108,52 @@ PYBOT_BASE_URL=http://localhost:11434/v1 PYBOT_MODEL=llama3.1 PYBOT_API_KEY=olla
 
 The key is read from `PYBOT_API_KEY`, `MISTRAL_API_KEY` or `OPENAI_API_KEY`; there is no `--api-key` flag, so keys stay out of your shell history.
 
+### PyBot as a model in Continue (VS Code)
+
+Continue, the VS Code extension, connects to models over HTTP. PyBot's agent can serve exactly that: `--serve` starts an OpenAI-compatible server that runs the agent's tool loop in your project, so Continue can use PyBot Agent as a coding agent model. Each request is one agent run: the model's tool calls are executed against the workspace here, and Continue receives the finished reply. Tool names Continue sends, such as `edit_existing_file`, `create_new_file`, `grep_search` or `run_terminal_command`, are mapped onto the equivalent workspace tools, and `file://` URIs or absolute paths are translated into workspace-relative ones.
+
+```sh
+export PYBOT_API_KEY=...          # or MISTRAL_API_KEY / OPENAI_API_KEY
+python -m pybot --agent --serve --workspace /path/to/your/project
+```
+
+Then add PyBot to Continue's config file (`.continue/config.yaml`):
+
+```yaml
+models:
+  - name: PyBot Agent
+    provider: openai
+    model: pybot-agent
+    apiBase: http://127.0.0.1:8000/v1
+    apiKey: pybot
+    roles:
+      - chat
+      - edit
+      - apply
+    capabilities:
+      - tool_use
+```
+
+Notes:
+
+| Option | What it does |
+|---|---|
+| `--serve` | serve the agent at `POST /v1/chat/completions` (streamed or not), plus `GET /v1/models` |
+| `--host HOST` | interface to listen on (default `127.0.0.1`) |
+| `--port N` | port to listen on (default `8000`) |
+
+- Add `--allow-shell` if you also want Continue's terminal commands to run; without it, file work and `run_python` still work, and a terminal tool call comes back with an explanation instead.
+- Each request runs a fresh agent over the conversation Continue sends, capped by `--max-steps` tool steps.
+- The same security note applies: the workspace is not a sandbox, so point the server at a project you are happy for model-generated code to touch.
+
+The server speaks plain OpenAI chat completions, so anything else that accepts an OpenAI-compatible endpoint can use it too.
+
 ## What is in this repository
 
 | Path | What it holds |
 |---|---|
 | `bot/` | PyBot itself: 528 Python files and about 640,000 lines, exactly as the swarm wrote them |
-| `agent/` | the coding agent: an OpenAI-compatible client, workspace tools, curated Python notes, and the tool-calling loop |
+| `agent/` | the coding agent: an OpenAI-compatible client, workspace tools, curated Python notes, the tool-calling loop, and an OpenAI-compatible server so editors such as Continue can use the agent as a model |
 | `pybot.py` | the command line shown above. It contains no chatbot logic |
 | `tests/` | tests for the command line and the agent: `python -m unittest discover -s tests` |
 | `assets/` | the banner and the chart |

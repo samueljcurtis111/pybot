@@ -5,6 +5,8 @@
     python -m pybot -p "your message"        one reply, then exit
     echo "your message" | python -m pybot    one reply per input line
     python -m pybot --agent                  a coding agent: an LLM with tools
+    python -m pybot --agent --serve          an OpenAI-compatible server for the agent,
+                                             so editors like Continue can use it
 
 PyBot itself is the `bot` package next to this file, exactly as the swarm of agents wrote it.
 The coding agent in `agent/` adds a model and tools on top. This file only adds the command
@@ -33,7 +35,7 @@ LOGO = r"""
 """.strip("\n")
 TAGLINE = "A chatbot written in plain Python. No weights, no training, just rules."
 
-# What the interactive chat puts in front of each turn.
+# What agent mode shows, in the same style.
 USER_PREFIX = "user: "
 BOT_PREFIX = "pybot: "
 
@@ -44,7 +46,6 @@ HELP = """Commands:
   /help    show this help
   /exit    quit (Ctrl+D works too)"""
 
-# What agent mode shows, in the same style.
 AGENT_TAGLINE = ("PyBot Agent: a coding agent. It reads and writes files in the workspace, "
                  "runs Python, and checks its work.")
 AGENT_HINT = "Describe a coding task and press Enter. /reset starts a new conversation, /exit quits."
@@ -258,6 +259,34 @@ def agent_pipe(agent):
     return 0
 
 
+def run_server(args):
+    """--agent --serve: an OpenAI-compatible server that exposes the coding agent.
+
+    Editors such as Continue (the VS Code extension) point at it as a model: each
+    request runs the agent's tool loop in the workspace and returns the final reply.
+    """
+    from agent.server import serve
+
+    root = args.workspace or os.getcwd()
+    try:
+        server, app = serve(root, host=args.host, port=args.port,
+                            allow_shell=args.allow_shell, max_steps=args.max_steps)
+    except Exception as error:  # noqa: BLE001 - a bad workspace or port should not traceback
+        print("Could not start the server: %s" % error, file=sys.stderr)
+        return 1
+    print("PyBot Agent server: http://%s:%d/v1" % (args.host, server.server_address[1]))
+    print("Workspace: %s" % app.workspace.root)
+    print("Point Continue at it as an OpenAI-compatible model; see the README.")
+    print("Press Ctrl+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+    return 0
+
+
 def run_agent(args):
     """--agent: a coding agent instead of the rule-based chatbot."""
     # Make the agent package importable no matter where pybot is run from.
@@ -265,6 +294,9 @@ def run_agent(args):
     if here not in sys.path:
         sys.path.insert(0, here)
     from agent.llm import LLMError
+
+    if args.serve:
+        return run_server(args)
 
     try:
         agent = build_agent(args)
@@ -321,6 +353,14 @@ def main(argv=None):
                        help="tool steps per task in --agent mode (default: 15)")
     agent.add_argument("--allow-shell", action="store_true",
                        help="let the agent run shell commands with run_shell")
+    agent.add_argument("--serve", action="store_true",
+                       help="with --agent: serve the coding agent as an OpenAI-compatible API "
+                            "(POST /v1/chat/completions) so editors such as Continue can use "
+                            "it as a model, instead of running an interactive chat")
+    agent.add_argument("--host", metavar="HOST",
+                       help="interface for --serve (default: 127.0.0.1)")
+    agent.add_argument("--port", type=int, metavar="N",
+                       help="port for --serve (default: 8000)")
     args = parser.parse_args(argv)
 
     if args.seed is not None:

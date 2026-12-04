@@ -51,7 +51,7 @@ class Agent(object):
     """One conversation with one model and one set of tools."""
 
     def __init__(self, client, workspace, allow_shell=False, max_steps=None,
-                 verbose=False, on_event=None):
+                 verbose=False, on_event=None, tool_executor=None):
         from .tools import build_tools
         self.client = client
         self.schemas, self.functions = build_tools(workspace, allow_shell=allow_shell)
@@ -60,6 +60,9 @@ class Agent(object):
         self.max_steps = max(1, int(max_steps))
         self.verbose = verbose
         self.on_event = on_event or (lambda line: None)
+        # An optional stand-in for the built-in dispatch, so another program (such as
+        # the OpenAI-compatible server) can route tool calls its own way.
+        self.tool_executor = tool_executor
         self.reset()
 
     def reset(self):
@@ -73,6 +76,18 @@ class Agent(object):
         read the error and try again. Only a model failure (LLMError) raises.
         """
         self.messages.append({"role": "user", "content": task})
+        return self._loop()
+
+    def run_messages(self, messages):
+        """Run the tool loop over a caller-supplied message list.
+
+        The editor server uses this: the client sends the whole conversation, with its
+        own system prompt inside, and PyBot runs the loop to a final reply.
+        """
+        self.messages = messages
+        return self._loop()
+
+    def _loop(self):
         reply = ""
         for step in range(self.max_steps):
             message = self.client.chat(self.messages, tools=self.schemas)
@@ -110,10 +125,13 @@ class Agent(object):
             arguments = json.loads(raw) if isinstance(raw, str) else raw
             if not isinstance(arguments, dict):
                 raise ToolError("tool arguments must be a JSON object")
-            handler = self.functions.get(name)
-            if handler is None:
-                raise ToolError("unknown tool: %s" % name)
-            result = handler(**arguments)
+            if self.tool_executor is not None:
+                result = self.tool_executor(name, arguments)
+            else:
+                handler = self.functions.get(name)
+                if handler is None:
+                    raise ToolError("unknown tool: %s" % name)
+                result = handler(**arguments)
         except ToolError as error:
             result = "Error: %s" % error
         except TypeError as error:
