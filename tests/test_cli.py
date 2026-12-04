@@ -182,5 +182,66 @@ class AgentChatInitialPrompt(unittest.TestCase):
         self.assertIn("pybot: Completed: create hello.py", output.getvalue())
 
 
+class AgentServerCLI(unittest.TestCase):
+    def test_serve_uses_working_default_host_and_port(self):
+        captured = {}
+
+        def capture(args):
+            captured.update(vars(args))
+            return 0
+
+        with mock.patch.object(pybot, "run_server", side_effect=capture):
+            result = pybot.main(["--agent", "--serve"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(captured["host"], "127.0.0.1")
+        self.assertEqual(captured["port"], 8000)
+
+    def test_serve_forwards_cli_model_and_base_url_to_llm_client(self):
+        class FakeServer(object):
+            server_address = ("127.0.0.1", 43210)
+
+            def serve_forever(self):
+                raise KeyboardInterrupt
+
+            def server_close(self):
+                pass
+
+        class FakeWorkspace(object):
+            root = "/tmp/pybot-server-test"
+
+        class FakeApp(object):
+            workspace = FakeWorkspace()
+
+        args = argparse.Namespace(
+            workspace=FakeWorkspace.root,
+            host="127.0.0.1",
+            port=8000,
+            allow_shell=True,
+            max_steps=7,
+            base_url="http://127.0.0.1:11434/v1",
+            model="qwen-coder-test",
+        )
+        output = io.StringIO()
+        with mock.patch("agent.llm.LLMClient") as client_class:
+            client = client_class.return_value
+            with mock.patch("agent.server.serve",
+                            return_value=(FakeServer(), FakeApp())) as serve:
+                with contextlib.redirect_stdout(output):
+                    result = pybot.run_server(args)
+
+        self.assertEqual(result, 0)
+        client_class.assert_called_once_with(
+            base_url="http://127.0.0.1:11434/v1",
+            model="qwen-coder-test")
+        kwargs = serve.call_args.kwargs
+        self.assertEqual(serve.call_args.args[0], FakeWorkspace.root)
+        self.assertEqual(kwargs["host"], "127.0.0.1")
+        self.assertEqual(kwargs["port"], 8000)
+        self.assertTrue(kwargs["allow_shell"])
+        self.assertEqual(kwargs["max_steps"], 7)
+        self.assertIs(kwargs["client"], client)
+
+
 if __name__ == "__main__":
     unittest.main()
