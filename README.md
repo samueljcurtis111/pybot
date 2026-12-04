@@ -153,7 +153,8 @@ Notes:
 | `--host HOST` | interface to listen on (default `127.0.0.1`) |
 | `--port N` | port to listen on (default `8000`) |
 
-- Add `--allow-shell` if you also want Continue's terminal commands to run; without it, file work and `run_python` still work, and a terminal tool call comes back with an explanation instead.
+- PyBot runs its own tool loop inside the server. It uses its own workspace tools (`read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `run_python`, and `lookup_python_notes`) rather than Continue's IDE-side tools. This avoids asking a remote process to emulate open-editor buffers, VS Code diff state, or Continue's terminal.
+- Add `--allow-shell` to enable PyBot's own `run_shell` tool for shell commands. Without it, the agent can still use `run_python` and its workspace file tools.
 - Keep the default `127.0.0.1` host unless you have deliberately secured remote access. The server does not authenticate incoming requests; the `apiKey: pybot` value in Continue is a client-side placeholder, not a server password. Do not expose this endpoint to an untrusted network.
 - Each request runs a fresh agent over the conversation Continue sends, capped by `--max-steps` tool steps.
 - The same security note applies: the workspace is not a sandbox, so point the server at a project you are happy for model-generated code to touch.
