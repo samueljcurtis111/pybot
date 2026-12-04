@@ -195,26 +195,18 @@ class PyBotApp(object):
         self.allow_shell = allow_shell
         self.max_steps = max_steps
         self.client = client
-        schemas, _ = build_tools(self.workspace, allow_shell=allow_shell)
-        self.own_names = {schema["function"]["name"] for schema in schemas}
+    def _agent(self):
+        """Build an agent using PyBot's own server-side workspace tools.
 
-    def _agent(self, extra_tools):
+        Continue's tools operate inside the VS Code client (open editor buffers,
+        diff UI, terminal, etc.). They are not interchangeable with this server's
+        filesystem tools, so do not forward those schemas to the upstream model.
+        PyBot executes its own function calls here and returns the final answer.
+        """
         client = self.client or LLMClient()
         bridge = ToolBridge(self.workspace, allow_shell=self.allow_shell)
-        agent = Agent(client=client, workspace=self.workspace, allow_shell=self.allow_shell,
-                      max_steps=self.max_steps, tool_executor=bridge.run)
-        agent.schemas = agent.schemas + extra_tools
-        return agent
-
-    def _extra_tools(self, tools):
-        """The client's tool schemas, minus names PyBot already provides."""
-        extra = []
-        for tool in tools or []:
-            function = (tool or {}).get("function") or {}
-            name = function.get("name")
-            if name and name not in self.own_names:
-                extra.append({"type": "function", "function": function})
-        return extra
+        return Agent(client=client, workspace=self.workspace, allow_shell=self.allow_shell,
+                     max_steps=self.max_steps, tool_executor=bridge.run)
 
     def _prepare_messages(self, messages):
         """The client's conversation over PyBot's system prompt.
@@ -234,11 +226,29 @@ class PyBotApp(object):
                 prepared.append({"role": role, "content": str(content)})
         if not any(message["role"] == "user" for message in prepared):
             prepared.append({"role": "user", "content": "Hello"})
+        prepared[0]["content"] += """
+
+CONTINUE SERVER TOOL CONTRACT
+This request comes from an editor such as Continue, but you are running inside the
+PyBot Agent server. Execute coding work using only the function tools supplied by
+PyBot in this request. The server runs those tools internally and returns your final
+answer; do not try to call Continue's IDE-side tools.
+
+Use read_file, list_dir, search_files, write_file, edit_file, run_python, and
+lookup_python_notes when they are present in the tools list. For an edit, read the
+current file first and use edit_file with exact old_text and new_text. Use write_file
+for a new file or a complete replacement. Do not use editor-only tools such as
+read_currently_open_file, edit_existing_file, multi_edit, view_diff, or
+run_terminal_command: this server has no access to unsaved editor buffers, the VS
+Code diff UI, or Continue's terminal. Use run_shell only if it is actually present.
+The workspace file tools are restricted to the configured workspace; run_python
+executes with the server process's OS permissions.
+"""
         return prepared
 
     def chat_completion(self, payload):
         """One chat completion: the agent runs the task and the final reply comes back."""
-        agent = self._agent(self._extra_tools(payload.get("tools")))
+        agent = self._agent()
         messages = self._prepare_messages(payload.get("messages"))
         reply = agent.run_messages(messages)
         return {
