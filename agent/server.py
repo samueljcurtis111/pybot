@@ -356,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
-            self.wfile.write(b": PyBot is processing\\n\\n")
+            self.wfile.write(b": PyBot is processing\n\n")
             self.wfile.flush()
 
             results = queue.Queue(maxsize=1)
@@ -376,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     kind, value = results.get(timeout=10)
                 except queue.Empty:
-                    self.wfile.write(b": PyBot is still working\\n\\n")
+                    self.wfile.write(b": PyBot is still working\n\n")
                     self.wfile.flush()
                     continue
 
@@ -384,8 +384,8 @@ class Handler(BaseHTTPRequestHandler):
                     chunks = sse_chunks(value)
                 else:
                     error_event = {"error": {"message": value}}
-                    chunks = ["data: %s\\n\\n" % json.dumps(error_event),
-                              "data: [DONE]\\n\\n"]
+                    chunks = ["data: %s\n\n" % json.dumps(error_event),
+                              "data: [DONE]\n\n"]
                 for piece in chunks:
                     self.wfile.write(piece.encode("utf-8"))
                     self.wfile.flush()
