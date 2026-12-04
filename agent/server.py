@@ -16,7 +16,9 @@ the finished answer.
 """
 import json
 import os
+import queue
 import re
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -326,6 +328,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError) as error:
             self._send_json(400, {"error": {"message": "invalid JSON body: %s" % error}})
             return
+        if payload.get("stream"):
+            self._send_stream(payload)
+            return
         try:
             completion = self.app.chat_completion(payload)
         except LLMError as error:
@@ -335,21 +340,62 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": {"message": "%s: %s"
                                                        % (type(error).__name__, error)}})
             return
-        if payload.get("stream"):
-            self._send_stream(completion)
-        else:
-            self._send_json(200, completion)
+        self._send_json(200, completion)
 
-    def _send_stream(self, completion):
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        for piece in sse_chunks(completion):
-            self.wfile.write(piece.encode("utf-8"))
+    def _send_stream(self, payload):
+        """Keep the SSE connection alive while the agent runs its tool loop.
+
+        The agent is synchronous and may take much longer than a client's idle
+        timeout. Send the response headers immediately, then emit SSE comments as
+        heartbeats until the final completion is ready.
+        """
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.wfile.write(b": PyBot is processing\\n\\n")
             self.wfile.flush()
-        self.close_connection = True
+
+            results = queue.Queue(maxsize=1)
+
+            def run_completion():
+                try:
+                    results.put(("completion", self.app.chat_completion(payload)))
+                except LLMError as error:
+                    results.put(("error", str(error)))
+                except Exception as error:  # noqa: BLE001 - report through the stream
+                    results.put(("error", "%s: %s" % (type(error).__name__, error)))
+
+            worker = threading.Thread(target=run_completion, daemon=True)
+            worker.start()
+
+            while True:
+                try:
+                    kind, value = results.get(timeout=10)
+                except queue.Empty:
+                    self.wfile.write(b": PyBot is still working\\n\\n")
+                    self.wfile.flush()
+                    continue
+
+                if kind == "completion":
+                    chunks = sse_chunks(value)
+                else:
+                    error_event = {"error": {"message": value}}
+                    chunks = ["data: %s\\n\\n" % json.dumps(error_event),
+                              "data: [DONE]\\n\\n"]
+                for piece in chunks:
+                    self.wfile.write(piece.encode("utf-8"))
+                    self.wfile.flush()
+                break
+        except OSError:
+            # Continue may cancel or close a request. Do not print a server traceback.
+            # A tool operation already running in the worker cannot be interrupted.
+            pass
+        finally:
+            self.close_connection = True
 
 
 def serve(workspace_root, host="127.0.0.1", port=8000, allow_shell=False,
