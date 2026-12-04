@@ -15,11 +15,18 @@ permissions:
 jobs:
   unittest:
     name: Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.11", "3.13"]
+        include:
+          # Python 3.8 is not distributed for Ubuntu 26.04; keep its job on 24.04.
+          - python-version: "3.8"
+            os: ubuntu-24.04
+          - python-version: "3.11"
+            os: ubuntu-latest
+          - python-version: "3.13"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
