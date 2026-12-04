@@ -265,16 +265,23 @@ def run_server(args):
     Editors such as Continue (the VS Code extension) point at it as a model: each
     request runs the agent's tool loop in the workspace and returns the final reply.
     """
+    from agent.llm import LLMClient
     from agent.server import serve
 
     root = args.workspace or os.getcwd()
+    host = args.host or "127.0.0.1"
+    port = args.port if args.port is not None else 8000
     try:
-        server, app = serve(root, host=args.host, port=args.port,
-                            allow_shell=args.allow_shell, max_steps=args.max_steps)
+        # Keep server mode consistent with build_agent(): CLI options override
+        # environment variables, while API keys still come from the environment.
+        client = LLMClient(base_url=args.base_url, model=args.model)
+        server, app = serve(root, host=host, port=port,
+                            allow_shell=args.allow_shell, max_steps=args.max_steps,
+                            client=client)
     except Exception as error:  # noqa: BLE001 - a bad workspace or port should not traceback
         print("Could not start the server: %s" % error, file=sys.stderr)
         return 1
-    print("PyBot Agent server: http://%s:%d/v1" % (args.host, server.server_address[1]))
+    print("PyBot Agent server: http://%s:%d/v1" % (host, server.server_address[1]))
     print("Workspace: %s" % app.workspace.root)
     print("Point Continue at it as an OpenAI-compatible model; see the README.")
     print("Press Ctrl+C to stop.")
@@ -357,9 +364,9 @@ def main(argv=None):
                        help="with --agent: serve the coding agent as an OpenAI-compatible API "
                             "(POST /v1/chat/completions) so editors such as Continue can use "
                             "it as a model, instead of running an interactive chat")
-    agent.add_argument("--host", metavar="HOST",
+    agent.add_argument("--host", metavar="HOST", default="127.0.0.1",
                        help="interface for --serve (default: 127.0.0.1)")
-    agent.add_argument("--port", type=int, metavar="N",
+    agent.add_argument("--port", type=int, metavar="N", default=8000,
                        help="port for --serve (default: 8000)")
     args = parser.parse_args(argv)
 
