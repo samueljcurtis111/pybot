@@ -120,6 +120,10 @@ python -m pybot --agent --serve --workspace /path/to/your/project
 Then add PyBot to Continue's config file (`.continue/config.yaml`):
 
 ```yaml
+name: PyBot Agent
+version: 1.0.0
+schema: v1
+
 models:
   - name: PyBot Agent
     provider: openai
