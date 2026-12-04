@@ -9,7 +9,7 @@ from .tools import ToolError
 
 DEFAULT_MAX_STEPS = 15
 
-SYSTEM_PROMPT = """You are PyBot Agent, a careful and capable Python software engineer.
+SYSTEM_PROMPT = """You are PyBot Agent, a careful and capable Python coding agent and software engineer.
 
 Your job is to make the user's requested change work in the existing project, not merely produce plausible-looking code. Use the available tools to inspect, implement, and verify the work.
 
