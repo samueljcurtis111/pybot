@@ -117,6 +117,13 @@ export PYBOT_API_KEY=...          # or MISTRAL_API_KEY / OPENAI_API_KEY
 python -m pybot --agent --serve --workspace /path/to/your/project
 ```
 
+The server uses the same `--model` and `--base-url` options as regular agent mode. For example, to use a local Ollama model:
+
+```sh
+python -m pybot --agent --serve --workspace /path/to/your/project \
+  --base-url http://127.0.0.1:11434/v1 --model llama3.1
+```
+
 Then add PyBot to Continue's config file (`.continue/config.yaml`):
 
 ```yaml
@@ -147,6 +154,7 @@ Notes:
 | `--port N` | port to listen on (default `8000`) |
 
 - Add `--allow-shell` if you also want Continue's terminal commands to run; without it, file work and `run_python` still work, and a terminal tool call comes back with an explanation instead.
+- Keep the default `127.0.0.1` host unless you have deliberately secured remote access. The server does not authenticate incoming requests; the `apiKey: pybot` value in Continue is a client-side placeholder, not a server password. Do not expose this endpoint to an untrusted network.
 - Each request runs a fresh agent over the conversation Continue sends, capped by `--max-steps` tool steps.
 - The same security note applies: the workspace is not a sandbox, so point the server at a project you are happy for model-generated code to touch.
 
