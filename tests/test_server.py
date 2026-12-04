@@ -39,6 +39,22 @@ class FakeClient(object):
         return self.replies.pop(0)
 
 
+class BlockingFakeClient(FakeClient):
+    """Fake model that lets an HTTP test observe the stream before completion."""
+
+    def __init__(self, replies):
+        super(BlockingFakeClient, self).__init__(replies)
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def chat(self, messages, tools=None, temperature=0.2):
+        self.started.set()
+        if not self.release.wait(5):
+            raise LLMError("test model timed out waiting to be released")
+        return super(BlockingFakeClient, self).chat(
+            messages, tools=tools, temperature=temperature)
+
+
 def assistant_text(text):
     return {"role": "assistant", "content": text}
 
@@ -303,6 +319,28 @@ class HttpTests(unittest.TestCase):
             text = response.read().decode("utf-8")
         self.assertTrue(text.endswith("data: [DONE]\n\n"))
         self.assertIn("Hello from the server.", text)
+
+    def test_stream_headers_arrive_before_agent_completion(self):
+        client = BlockingFakeClient([assistant_text("Finished after the hold.")])
+        self.app.client = client
+        payload = json.dumps({
+            "model": "pybot-agent", "stream": True,
+            "messages": [{"role": "user", "content": "hi"}],
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            self.base + "/v1/chat/completions", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST")
+        response = urllib.request.urlopen(request, timeout=3)
+        try:
+            self.assertTrue(client.started.wait(1))
+            self.assertIn(b"processing", response.readline())
+            client.release.set()
+            text = response.read().decode("utf-8")
+        finally:
+            client.release.set()
+            response.close()
+        self.assertIn("Finished after the hold.", text)
+        self.assertTrue(text.endswith("data: [DONE]\n\n"))
 
     def test_model_failure_is_an_http_error(self):
         self.app.client = FakeClient([])  # the scripted model is out of replies
